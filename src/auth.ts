@@ -10,8 +10,8 @@ export const AuthOptions: NextAuthOptions = {
         Credentials({
             name: "credentials",
             credentials: {
-                email: {},
-                password: {}
+                email: { label: "Email", type: "text" },
+                password: { label: "Password", type: "password" }
             },
             authorize: async (values) => {
                 try {
@@ -25,39 +25,45 @@ export const AuthOptions: NextAuthOptions = {
                             "Content-Type": "application/json"
                         }
                     });
-                    if (!response.ok) {
-                        throw new Error('Network response was not ok');
-                    }
+
                     const payload = await response.json();
-                    if (payload.message === 'success') {
+
+                    // If the response is not 200-299, throw the backend error message
+                    if (!response.ok) {
+                        throw new Error(payload.message || payload.errors?.[0]?.msg || 'Authentication failed');
+                    }
+
+                    // Check for your specific success structure
+                    if (payload.message === 'success' || payload.token) {
                         const decodedToken: { id: string } = jwtDecode(payload.token);
                         return {
                             id: decodedToken.id,
-                            user: payload.user as { name: string; email: string; role: string },
+                            user: payload.user, // Ensure this matches your backend response shape
                             token: payload.token
                         };
-                    } else {
-                        throw new Error(payload?.errors?.msg || 'Email Or Password Is Incorrect');
                     }
+
+                    return null;
                 } catch (error: any) {
-                    console.log('Auth error:', error.message);
-                    throw new Error(error.message || 'Authentication failed');
+                    // This error message will be available in the frontend as 'response.error'
+                    console.error('Auth Logic Error:', error.message);
+                    throw new Error(error.message);
                 }
             }
         })
     ],
     callbacks: {
-        async jwt({ token, user }) {
+        async jwt({ token, user }: any) {
             if (user) {
-                token.user = user.user
-                token.token = user.token
+                token.user = user.user;
+                token.token = user.token;
             }
-            return token //object encrypted used in server only
+            return token;
         },
-        async session({ session, token }) {
+        async session({ session, token }: any) {
             session.user = token.user;
-            return session  //object encrypted used in client only
+            session.token = token.token; // Optional: send token to client if needed
+            return session;
         }
-
     }
-}
+};

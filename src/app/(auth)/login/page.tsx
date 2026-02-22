@@ -26,7 +26,7 @@ export default function Login() {
   });
 
   async function handelLogin(values: LoginType) {
-    const response:SignInResponse|undefined = await signIn('credentials', {
+    const response: SignInResponse | undefined = await signIn('credentials', {
       email: values.email,
       password: values.password,
       redirect: false,
