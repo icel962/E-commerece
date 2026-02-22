@@ -3,6 +3,11 @@ import Credentials from "next-auth/providers/credentials";
 import { jwtDecode } from "jwt-decode";
 
 export const AuthOptions: NextAuthOptions = {
+    // IMPORTANT: Ensure NEXTAUTH_SECRET is in your production Env Variables
+    secret: process.env.NEXTAUTH_SECRET,
+    session: {
+        strategy: "jwt",
+    },
     pages: {
         signIn: '/login'
     },
@@ -15,7 +20,14 @@ export const AuthOptions: NextAuthOptions = {
             },
             authorize: async (values) => {
                 try {
-                    const response = await fetch(`${process.env.BASE_URL}/auth/signin`, {
+                    const apiUrl = process.env.BASE_URL;
+
+                    if (!apiUrl) {
+                        console.error("PROD ERROR: BASE_URL is not defined in environment variables.");
+                        throw new Error("Server configuration error: Missing API URL");
+                    }
+
+                    const response = await fetch(`${apiUrl}/auth/signin`, {
                         method: 'POST',
                         body: JSON.stringify({
                             email: values?.email,
@@ -26,28 +38,35 @@ export const AuthOptions: NextAuthOptions = {
                         }
                     });
 
-                    const payload = await response.json();
-
-                    // If the response is not 200-299, throw the backend error message
-                    if (!response.ok) {
-                        throw new Error(payload.message || payload.errors?.[0]?.msg || 'Authentication failed');
+                    // 1. Check if the server actually responded
+                    if (!response) {
+                        throw new Error("Could not connect to the authentication server.");
                     }
 
-                    // Check for your specific success structure
-                    if (payload.message === 'success' || payload.token) {
-                        const decodedToken: { id: string } = jwtDecode(payload.token);
+                    const payload = await response.json();
+
+                    // 2. Handle non-200 responses (401, 400, 500) from your backend
+                    if (!response.ok) {
+                        console.error("Backend Auth Error Status:", response.status);
+                        throw new Error(payload.message || 'Invalid email or password');
+                    }
+
+                    // 3. Success logic
+                    if (payload.token) {
+                        const decodedToken: any = jwtDecode(payload.token);
                         return {
-                            id: decodedToken.id,
-                            user: payload.user, // Ensure this matches your backend response shape
+                            id: decodedToken.id || payload.user?._id,
+                            user: payload.user,
                             token: payload.token
                         };
                     }
 
                     return null;
                 } catch (error: any) {
-                    // This error message will be available in the frontend as 'response.error'
-                    console.error('Auth Logic Error:', error.message);
-                    throw new Error(error.message);
+                    // This logs to your PRODUCTION server logs (e.g., Vercel Dashboard)
+                    console.error('--- AUTHENTICATION FAILURE ---');
+                    console.error('Reason:', error.message);
+                    throw new Error(error.message || 'Internal Server Error');
                 }
             }
         })
@@ -61,8 +80,10 @@ export const AuthOptions: NextAuthOptions = {
             return token;
         },
         async session({ session, token }: any) {
-            session.user = token.user;
-            session.token = token.token; // Optional: send token to client if needed
+            if (token) {
+                session.user = token.user;
+                (session as any).token = token.token;
+            }
             return session;
         }
     }
